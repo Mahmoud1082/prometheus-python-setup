@@ -1,76 +1,175 @@
-# Simplified Prometheus & Python Application Setup
+# Prometheus Monitoring Stack with Python Flask Application
 
-This project is a simplified version of the main repository, designed to:
-1. Provision 3 nodes:
-   - **monitoring**: Setup Prometheus to scrape metrics.
-   - **python-app**: Runs the Python Flask workload (with Prometheus instrumentation) directly on the host using a Systemd service, and a Node Exporter.
-   - **node2**: A secondary VM running a Node Exporter for machine metrics.
-2. Automate deployment using **Terraform** (for AWS) or **Vagrant** (for local VirtualBox VMs).
-3. Automate configuration management using **Ansible** (installing Python packages, configuring virtual environments, managing systemd services, and configuring Prometheus & Node Exporters).
+## Overview
+
+This project provides an automated infrastructure and monitoring setup using **Prometheus**, **Node Exporter**, **Python Flask**, **Terraform**, **Ansible**, and **Vagrant**.
+
+The environment consists of three nodes:
+
+* **Monitoring Node**
+
+  * Hosts Prometheus for metrics collection and monitoring.
+
+* **Python Application Node**
+
+  * Runs a Flask application instrumented with Prometheus metrics.
+  * Runs Node Exporter to expose system-level metrics.
+
+* **Secondary Node**
+
+  * Runs Node Exporter for infrastructure monitoring.
+
+The solution supports deployment in both:
+
+* **Local environments** using Vagrant and VirtualBox.
+* **AWS environments** using Terraform and Ansible.
 
 ---
 
-## Directory Structure
+## Features
+
+* Automated infrastructure provisioning.
+* Automated configuration management with Ansible.
+* Prometheus monitoring and metrics collection.
+* Python Flask application with native Prometheus instrumentation.
+* Node Exporter deployment on all monitored nodes.
+* Systemd-managed application service.
+* Support for both local and cloud deployments.
+
+---
+
+## Project Structure
 
 ```text
 prometheus-python-setup/
-├── Vagrantfile                # Local VM definitions (192.168.56.2x subnet)
-├── deploy.sh                  # Execution orchestrator script (Local or standard AWS)
-├── run_ansible_on_monitoring.sh # AWS deployer script running Ansible on AWS Monitoring Node
+├── Vagrantfile
+├── deploy.sh
+├── run_ansible_on_monitoring.sh
 ├── services/
 │   └── python-app/
-│       ├── app.py             # Instrumented Flask Python backend
-│       └── requirements.txt   # Python client/framework requirements
+│       ├── app.py
+│       └── requirements.txt
 └── infra/
-    ├── terraform/             # Terraform configuration (main.tf, vpc.tf, instances.tf, etc.)
-    └── ansible/               # Ansible Playbooks, Roles, inventory & generator
+    ├── terraform/
+    └── ansible/
+```
+
+### Key Components
+
+| Component                      | Description                                                     |
+| ------------------------------ | --------------------------------------------------------------- |
+| `Vagrantfile`                  | Defines local virtual machines for development and testing      |
+| `deploy.sh`                    | Deployment orchestrator for local and standard AWS deployments  |
+| `run_ansible_on_monitoring.sh` | Executes Ansible deployment from the monitoring instance in AWS |
+| `services/python-app`          | Flask application source code and dependencies                  |
+| `infra/terraform`              | Infrastructure provisioning configuration                       |
+| `infra/ansible`                | Configuration management, roles, inventories, and playbooks     |
+
+---
+
+## Architecture
+
+### Monitoring Flow
+
+Prometheus automatically collects metrics from:
+
+* All Node Exporter instances on port **9100**
+* The Flask application metrics endpoint on port **5000**
+
+### Python Application
+
+The Flask service:
+
+* Exposes an HTTP endpoint (`/`)
+* Increments the custom metric `app_requests_total` for every request
+* Exposes Prometheus metrics through the `/metrics` endpoint
+
+The application runs:
+
+* As a Systemd service (`python-app.service`)
+* Inside a dedicated Python virtual environment:
+
+```bash
+/opt/python-app/venv
+```
+
+### Metrics Endpoints
+
+| Service           | Endpoint                        |
+| ----------------- | ------------------------------- |
+| Node Exporter     | `http://<host>:9100/metrics`    |
+| Flask Application | `http://<host>:5000/metrics`    |
+| Prometheus        | `http://<monitoring-host>:9090` |
+
+---
+
+# Local Deployment (Vagrant)
+
+## Prerequisites
+
+* Vagrant
+* VirtualBox
+
+## Deploy
+
+```bash
+./deploy.sh
+```
+
+Choose:
+
+```text
+1 - Local Deployment
+```
+
+## Access Services
+
+### Prometheus
+
+```text
+http://192.168.56.24:9090
+```
+
+### Flask Application
+
+```text
+http://192.168.56.21:5000
 ```
 
 ---
 
-## Architecture details
+# AWS Deployment (Terraform + Ansible)
 
-- **Prometheus Scrape Configuration**:
-  - Automatically scrapes `node_exporter` metrics on port `9100` from all active nodes (`monitoring`, `python-app`, `node2`).
-  - Scrapes Flask metrics on port `5000` from the `python-app` node under the `/metrics` path.
-- **Python App**:
-  - Increments a counter (`app_requests_total`) on every request to `/`.
-  - Exposes standard prometheus registry metrics on `/metrics`.
-  - Deployed directly on the host under a systemd unit (`python-app.service`) and runs within a dedicated virtual environment (`/opt/python-app/venv`).
+For improved deployment speed, Ansible is executed directly from the monitoring instance rather than from the local machine.
 
----
+## Step 1: Provision Infrastructure
 
-## How to Run
+```bash
+cd infra/terraform
 
-### Target 1: Local (Vagrant)
-1. Ensure Vagrant and VirtualBox are installed.
-2. Run the deployment orchestrator:
-   ```bash
-   ./deploy.sh
-   ```
-   Select `1` for local deployment.
-3. Access Prometheus at: `http://192.168.56.24:9090`
-4. Access the Flask App at: `http://192.168.56.21:5000`
+terraform init
+terraform apply
+```
 
-### Target 2: AWS (Terraform + Ansible)
+## Step 2: Deploy Services
 
-To avoid slow file uploads from your local machine, it is highly recommended to run the Ansible deployment **directly from the monitoring instance**.
+```bash
+cd ../..
 
-1. Provision the infrastructure:
-   ```bash
-   cd infra/terraform
-   terraform init
-   terraform apply
-   ```
-2. Run the deployment script to configure and deploy everything:
-   ```bash
-   cd ../..
-   ./run_ansible_on_monitoring.sh
-   ```
-   This will:
-   * Generate a custom local inventory for the monitoring node.
-   * Securely upload the SSH private key to the monitoring node.
-   * Sync the Ansible playbooks and service code to AWS.
-   * Connect to the monitoring host, install Ansible, and deploy Prometheus and Node Exporters using AWS's high-speed datacenter connection.
+./run_ansible_on_monitoring.sh
+```
 
-3. Prometheus will be accessible at: `http://<monitoring-public-ip>:9090`
+This process will:
+
+1. Generate a dynamic inventory for the monitoring node.
+2. Securely upload the SSH private key.
+3. Synchronize Ansible playbooks and application code.
+4. Install Ansible on the monitoring server.
+5. Configure Prometheus, Node Exporters, and the Flask application.
+6. Execute deployments using AWS internal networking for faster provisioning.
+
+## Access Prometheus
+
+```text
+http://<monitoring-public-ip>:9090
+* AWS EC2
