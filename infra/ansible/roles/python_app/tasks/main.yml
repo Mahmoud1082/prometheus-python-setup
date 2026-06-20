@@ -1,0 +1,55 @@
+- name: Install Python 3 and venv packages
+  ansible.builtin.apt:
+    name:
+      - python3
+      - python3-pip
+      - python3-venv
+    state: present
+    update_cache: true
+
+- name: Create application directory
+  ansible.builtin.file:
+    path: /opt/python-app
+    state: directory
+    mode: "0755"
+
+- name: Copy Python app and requirements
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /opt/python-app/
+    mode: "0644"
+  loop:
+    - "{{ playbook_dir }}/../../services/python-app/app.py"
+    - "{{ playbook_dir }}/../../services/python-app/requirements.txt"
+
+- name: Create Python virtual environment and install requirements
+  ansible.builtin.pip:
+    requirements: /opt/python-app/requirements.txt
+    virtualenv: /opt/python-app/venv
+    virtualenv_command: /usr/bin/python3 -m venv
+
+- name: Create Systemd service for Python App
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/python-app.service
+    content: |
+      [Unit]
+      Description=Flask Python app with Prometheus Monitoring
+      After=network.target
+
+      [Service]
+      Type=simple
+      User=root
+      WorkingDirectory=/opt/python-app
+      ExecStart=/opt/python-app/venv/bin/gunicorn --bind 0.0.0.0:5000 app:app
+      Restart=always
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+
+- name: Start and enable Python App service
+  ansible.builtin.systemd:
+    name: python-app
+    state: restarted
+    enabled: true
+    daemon_reload: true

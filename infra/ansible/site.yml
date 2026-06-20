@@ -1,0 +1,17 @@
+- name: Common config for all nodes
+  hosts: all
+  become: true
+  roles:
+    - common
+
+- name: Python App workload config
+  hosts: python-app
+  become: true
+  roles:
+    - python_app
+
+- name: Monitoring host config
+  hosts: monitoring
+  become: true
+  roles:
+    - monitoring
